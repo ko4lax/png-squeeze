@@ -1,0 +1,2 @@
+png.mjs is the competition kit's own decoder (MIT, make.fun), kept verbatim so the
+entry's round-trip check reads exactly what the checker reads.
