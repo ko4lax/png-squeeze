@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, constants } from 'node:zlib';
 import { decodePng, pngOf, ihdrOf, filterRow, signedSum } from './png.mjs';
+import { deflateOptimal } from './deflate.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
@@ -169,16 +170,27 @@ function formsOf(c, w, h) {
 
 function encode(rgba, w, h) {
   let best = null;
-  let bestRaw = null;
-  const keep = (png, raw) => {
-    if (!best || png.length < best.length) { best = png; bestRaw = raw; }
+  let bestForm = null;
+  const keep = (png, c, raw) => {
+    if (!best || png.length < best.length) { best = png; bestForm = { c, raw }; }
   };
   for (const c of plan(rgba, w, h)) {
-    for (const t of formsOf(c, w, h)) {
-      for (const [memLevel, strategy] of [[8, 0], [8, 1]]) keep(pngFor(c, Z(t.raw, 9, memLevel, strategy)), { c, raw: t.raw });
+    for (const t of formsOf(c, w, h)) keep(pngFor(c, Z(t.raw, 9, 8, 0)), c, t.raw);
+  }
+  // the strongest form again on the other zlib setting, then a shortest-path parse of it
+  const { c, raw } = bestForm;
+  keep(pngFor(c, Z(raw, 9, 8, 1)), c, raw);
+  keep(pngFor(c, Z(raw, 9, 9, 0)), c, raw);
+  if (raw.length <= 4 * 1024 * 1024) {
+    const maxChain = raw.length <= 1.2e6 ? 192 : 96;
+    try {
+      const idat = deflateOptimal(raw, { iterations: 2, maxChain, lenCap: 32 });
+      const back = decodePng(pngFor(c, idat), { width: w, height: h });
+      if (back.ok && back.rgba.length === rgba.length && back.rgba.every((v, i) => v === rgba[i])) keep(pngFor(c, idat), c, raw);
+    } catch {
+      // a parse that cannot be emitted leaves the zlib answer standing
     }
   }
-  keep(pngFor(bestRaw.c, Z(bestRaw.raw, 9, 9, 0)), bestRaw);
   return best;
 }
 
